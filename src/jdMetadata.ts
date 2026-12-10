@@ -395,8 +395,27 @@ export function formatBestExperienceForJd(
         }
       }
 
-      if (/\d+%|\d+x|\$\d+|\d+\+/i.test(point)) {
-        score += 2;
+      // Strongly reward concrete, HR-scannable metrics (%, x, scale numbers, latency/time wins)
+      const hasPercentOrMultiplier = /\b\d+(?:\.\d+)?%|\b\d+x\b|\$\d+|\b\d{2,}\+/i.test(point);
+      const hasImpactVerb = /\b(?:reduc(?:e|ed|ing)|slash(?:ed|ing)?|cut(?:ting)?|improv(?:e|ed|ing)|boost(?:ed|ing)?|accelerat(?:e|ed|ing)|optimiz(?:e|ed|ing)|automat(?:e|ed|ing)|scal(?:e|ed|ing)|eliminat(?:e|ed|ing)|sav(?:e|ed|ing))\b/i.test(point);
+      if (hasPercentOrMultiplier) {
+        score += 9;
+      }
+      if (hasImpactVerb) {
+        score += 3;
+      }
+
+      // Reward AI/ML/vector/performance engineering when relevant
+      if (/\b(?:ai|llm|llms|rag|pgvector|vector|embedding|agent|semantic|lcp|latency|cache|caching|pipeline)\b/i.test(point)) {
+        score += /\b(?:ai|llm|llms|rag|vector|agent|ml|search|performance|scale)\b/i.test(jd) ? 5 : 2;
+      }
+
+      // Deprioritize generic CRUD/admin boilerplate unless the JD explicitly asks for it
+      if (/\b(?:admin portal|user profiles|social connections|gstin|crud|login|signup)\b/i.test(point)) {
+        const jdMentionsBoilerplate = /\b(?:admin portal|gstin|erp|crm|onboarding)\b/i.test(jd);
+        if (!jdMentionsBoilerplate) {
+          score -= 6;
+        }
       }
 
       // Slight recency preference so ties favor recent roles
@@ -415,4 +434,25 @@ export function formatBestExperienceForJd(
   return top
     .map((item) => `[${item.roleHeader}] • ${item.point}`)
     .join("\n");
+}
+
+const TONE_GUIDANCE_MAP: Record<string, string> = {
+  confident:
+    "Confident (Peer-to-Peer): Write with calm, assured engineering authority. Never use hedging words ('just', 'maybe', 'hopefully', 'I think'). Speak like an equal builder who can ship immediately.",
+  "direct & punchy":
+    "Direct & Punchy (Ultra-Concise): Use short, crisp sentences (8–14 words max). Cut every filler phrase. Keep total length ~25% tighter than normal so an HR or founder can read the whole message in 4 seconds.",
+  "value-first":
+    "Value-First (ROI & Outcome-Led): Open immediately with the candidate's strongest quantified win or architectural solution for their core bottleneck before introducing background. Make every sentence prove measurable business/engineering impact.",
+  enthusiastic:
+    "Enthusiastic (Warm & Mission-Driven): Show genuine excitement for their specific product and problem space with high-ownership startup energy, while staying sharp, grounded, and professional (avoid excessive exclamation marks).",
+  "developer's favourite":
+    "Developer's Favourite (Time-Respectful + Top 3 Wins First): Follow this exact flow: (1) Open with: \"I know your time is valuable, so I'll keep this brief. Here are three highlights from my recent work that tie directly into what your team is building:\". (2) Immediately present the TOP 3 strongest, JD-matching quantified bullet points ('• '). (3) Follow with ONE combined, concise 1–2 sentence paragraph weaving together your role/experience/top JD skills, genuine excitement for what the company is building, and location/availability (do NOT split company note and self-intro into separate paragraphs). (4) End with the Resume link and respectful closing CTA.",
+};
+
+/**
+ * Returns tailored style instructions for the selected outreach tone.
+ */
+export function resolveToneGuidance(tone: string): string {
+  const key = (tone || "confident").trim().toLowerCase();
+  return TONE_GUIDANCE_MAP[key] || TONE_GUIDANCE_MAP.confident;
 }
