@@ -14,6 +14,7 @@ import {
   extractFastCompanyName,
   extractRichJdMetadata,
   formatBestExperienceForJd,
+  resolveToneGuidance,
 } from "./jdMetadata";
 import {
   encryptToken,
@@ -766,10 +767,13 @@ app.post("/api/generate-stream", requireAuth, aiRateLimiter, async (req: Request
       ? `\nCompany Background (from website):\n${companyBackground}\n`
       : "";
 
+    const toneGuidance = resolveToneGuidance(tone);
+    const isDevFavourite = tone.trim().toLowerCase() === "developer's favourite";
+
     // 3. Prompt Construction based on Outreach Format (Email vs DM vs Wellfound Note)
     let prompt = "";
     if (outreachType === "dm") {
-      prompt = `You are Uncold, crafting an ultra-concise, high-reply direct message (DM) for LinkedIn or Twitter.
+      prompt = `You are Uncold, crafting a crisp, scannable, high-reply direct message (DM) for LinkedIn or Twitter.
 
 Target Job Description:
 ${jobDescription.slice(0, 3000)}
@@ -777,22 +781,25 @@ ${companyContextBlock}
 Candidate Summary:
 ${parsedResumeText}
 
-Tone: ${tone}
+Tone Style: ${toneGuidance}
 
 Strict Instructions:
 - Start with a warm, natural greeting: "${greeting.replace("Hi ", "Hey ")}" (never "Dear Sir/Madam").
-- Format: Plain text direct message (NO subject line, NO JSON, NO markdown asterisks * or **).
-- Length: Under 65 words total (must read effortlessly in an InMail / DM preview).
-- Opening: Crisp 1-sentence hook referencing what they're building or the specific role.
-- Proof point: 1 punchy sentence showing concrete shipped work that solves their exact need.
-- Low-friction CTA: "Open to a quick chat this week?"
-- Sign-off: Just candidate's first name${linksInfo.links.portfolio || linksInfo.links.github ? ` followed by their actual link URL (${linksInfo.links.portfolio || linksInfo.links.github})` : ""}.
+- Format: Plain text direct message with clean line breaks (NO subject line, NO JSON, NO markdown asterisks * or **).
+- Length: Keep it tight and scannable (under 90 words total).
+- Opening: 1 crisp line hooking them on their product/role and briefly noting you're a ${shortHeadline}.
+- Proof Points (2 clean Unicode bullets "• "):
+  * Pick the 2 strongest, closest JD-matching achievements with real numbers/metrics (%, x, latency/time saved, scale) or AI impact. Never pick generic CRUD/admin boilerplate when stronger quantified points exist.
+- Closing & CTA: 1 short, respectful ask (e.g., "If my background aligns with what your team is looking for, I'd love to connect!").
+- Resume Link & Sign-off:
+  * ${linksInfo.links.resume ? `Include ONLY the candidate's Resume link on its own line before/after the sign-off:\n  Resume: ${linksInfo.links.resume}` : `No resume link is available. Do NOT attach or mention any links (no Portfolio, GitHub, LinkedIn, or Resume links).`}
+  * Sign off cleanly with candidate's first name (${candidateName.split(" ")[0]}).
 - CRITICAL RULE REGARDING LINKS AND BRACKETS:
   * NEVER use square brackets "[]" anywhere in your response.
-  * NEVER output placeholder text like "[Link]", "[Portfolio Link]", "[GitHub Link]", or "[Portfolio/GitHub Link]".
-  * ${linksInfo.availableLinksList.length > 0 ? `Attach ONLY the candidate's actual URLs provided under Available Candidate Links.` : `No links are available. DO NOT attach or mention any links at all.`}`;
+  * NEVER output placeholder text like "[Link]", "[Portfolio Link]", "[GitHub Link]", or "[Resume]".
+  * ${linksInfo.links.resume ? `ONLY attach the Resume link (${linksInfo.links.resume}) as "Resume: ${linksInfo.links.resume}". Do NOT include Portfolio, GitHub, or LinkedIn links.` : `Do NOT include any links or placeholders at all.`}`;
     } else if (outreachType === "wellfound") {
-      prompt = `You are Uncold, crafting a crisp, high-signal application cover note for Wellfound (AngelList) or startup job boards.
+      prompt = `You are Uncold, crafting a crisp, high-signal application cover note for Wellfound (AngelList) or startup job boards that grabs an HR or founder's attention in 5 seconds.
 
 Target Job Description:
 ${jobDescription.slice(0, 3000)}
@@ -800,13 +807,15 @@ ${companyContextBlock}
 Candidate Summary:
 ${parsedResumeText}
 
-Tone: ${tone}
+Tone Style: ${toneGuidance}
 
 Strict Instructions:
 - Start with a natural greeting: "${greeting}" (never "Dear Sir/Madam").
 - Format: Short application cover note (under 95 words total, NO subject line, NO JSON, NO markdown asterisks * or **).
-- Hook: Direct statement connecting their product/mission to the candidate's relevant shipped work.
-- Use 2 clean Unicode bullets ("• ") highlighting relevant shipped features and core stack match.
+- Hook: Direct, catchy 1-2 line opener connecting their product/mission to the candidate's closest-matching shipped work.
+- Proof Points (2 clean Unicode bullets "• "):
+  * Analyze the JD's top requirements first, then pick the 2 HIGHEST-IMPACT, closest-matching achievements from the Candidate Summary.
+  * Strongly prioritize bullets with concrete numbers/metrics (e.g., %, x, scale, latency/time saved) and AI/core-engineering wins. NEVER pick generic boilerplate like "built user profiles" or "internal admin portal" when quantified or AI achievements are available.
 - Low-friction closing: "Would love to connect and share more if there's synergy."
 - Sign-off: Best regards, ${candidateName}.
 - CRITICAL RULE REGARDING LINKS AND BRACKETS:
@@ -814,7 +823,7 @@ Strict Instructions:
   * NEVER output placeholder text like "[Link]", "[Portfolio]", or "[Resume]".
   * ${linksInfo.availableLinksList.length > 0 ? `Attach ONLY the candidate's actual available links (${linksInfo.availableLinksList.join(", ")}). Write the exact URL directly, NEVER inside brackets.` : `No links are available. DO NOT mention or attach any links at all.`}`;
     } else {
-      prompt = `You are Uncold, an elite cold outreach copywriter optimizing for maximum reply rate from busy founders and hiring managers.
+      prompt = `You are Uncold, an elite cold outreach copywriter optimizing for maximum reply rate from busy HRs, recruiters, and founders.
 
 Target Job Description:
 ${jobDescription.slice(0, 3000)}
@@ -822,23 +831,29 @@ ${companyContextBlock}
 Candidate Summary:
 ${parsedResumeText}
 
-Tone: ${tone}
+Tone Style: ${toneGuidance}
 
 Strict Instructions:
 - Write ONLY the body of the cold email (NO subject line header, NO JSON, NO markdown code fences).
 - Greeting: Start with "${greeting}" (NEVER use "Dear Sir/Madam" or "Dear Hiring Team").
-- Eye-Catching Opening Paragraph (2 sentences):
+${isDevFavourite ? `- Structure (Developer's Favourite — follow this exact order):
+  1. Time-Respectful Opener: Start right after the greeting with this natural lead-in (or slight variation): "I know your time is valuable, so I'll keep this brief. Here are three highlights from my recent work that tie directly into what your team is building:"
+  2. Top 3 Proof Points: Immediately list the TOP 3 strongest, closest JD-matching achievements from the Candidate Summary using clean Unicode bullets ("• " — NEVER markdown "*" or "**"). Prioritize quantified numbers (%, x, latency/time saved, scale) and AI/core-engineering impact; NEVER use generic CRUD/admin boilerplate when stronger quantified points exist.
+  3. Combined Closing Intro & Company Hook (1 tight sentence/paragraph): Combine your role, experience, top JD-aligned skills${alignedSkillsList.length > 0 ? ` (${alignedSkillsList.slice(0, 4).join(", ")})` : ""}, excitement for what their company is building, and availability${resolvedProfile?.location ? ` (based in ${resolvedProfile.location})` : ""} into ONE crisp, natural sentence (e.g. "I'm a Full Stack Engineer (2+ yrs in React, Node.js, AI) excited by how [Company] scales [product/domain]—and ready to contribute to your [City] team."). Do NOT split this into two separate paragraphs.` : `- Eye-Catching Opening Paragraph (2 sentences):
   * Sentence 1: Skip clichés ("I hope this email finds you well", "I am writing to apply"). Immediately hook the reader by referencing their specific product, engineering challenge, or company mission.
   * Sentence 2: Weave in a crisp 1-line self-introduction highlighting the candidate's role, experience, and top JD-aligned skills${alignedSkillsList.length > 0 ? ` (specifically ${alignedSkillsList.slice(0, 4).join(", ")})` : ""} (e.g. "I'm a Full Stack Engineer with 2+ years of experience building scalable systems with ..."). Never use generic phrasing like "I've spent my career...".
-- High-Signal Proof Points (Experience & Skills): Write exactly 2 crisp bullets using clean Unicode bullets ("• " — NEVER use markdown "*" or "**") highlighting concrete past work experience, measurable impact, and the top matching skills from the JD.
+- High-Signal Proof Points (2 crisp Unicode bullets "• " — NEVER use markdown "*" or "**"):
+  * First identify the JD's top 2–3 technical/business priorities. Select ONLY the 2 strongest, closest-matching achievements from the Candidate Summary.
+  * Prioritize concrete numbers/metrics (%, x, scale, latency/time saved) and AI/high-impact engineering work, leading each bullet with the outcome or key JD match so an HR scanning in 6 seconds immediately sees why the candidate fits.
+  * NEVER pick generic CRUD/boilerplate points (like "built user profiles" or "internal admin portal") when stronger quantified or AI points exist in the Candidate Summary.`}
 - Location/Availability & Resume Link:
   * If the JD mentions a specific city/onsite office and the candidate's location matches, mention it naturally (e.g., "Being based in ${resolvedProfile?.location || "Delhi"}, I am ready to work full-time at your onsite office.").
   * ${linksInfo.links.resume ? `Include ONLY the candidate's Resume link formatted cleanly on its own line right below (no Portfolio, GitHub, or LinkedIn links), like:\n  Resume: ${linksInfo.links.resume}` : `No resume link is available. Do NOT attach or mention any links (no Portfolio, GitHub, LinkedIn, or Resume links).`}
-- Frictionless CTA: End with a low-pressure, specific ask (e.g., "Open to a quick 10-min chat this week to see if I can help ship this?").
+- Frictionless CTA: End with a clear, respectful ask (e.g., "If you feel my background aligns with what your team is looking for, I'd love to connect or be considered for the role.").
 - Sign-off:
   Best regards,
   ${candidateName}
-- Length: Keep the entire email tight, scannable, and under 140 words.
+- Length: Keep the entire email tight, scannable, and under ${isDevFavourite ? "165" : "140"} words.
 - CRITICAL RULE REGARDING LINKS AND BRACKETS:
   * NEVER use square brackets "[]" anywhere in your response.
   * NEVER output placeholder text like "[Link]", "[Portfolio Link]", or "[Resume]".

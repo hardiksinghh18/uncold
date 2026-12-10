@@ -12,6 +12,7 @@ import {
   extractFastCompanyName,
   extractRichJdMetadata,
   formatBestExperienceForJd,
+  resolveToneGuidance,
 } from "./jdMetadata";
 
 // Mirror core backend pure functions to test all edge cases & security invariants
@@ -359,5 +360,43 @@ describe("Rich JD Metadata Extraction", () => {
 
     assert.ok(ranked.includes("pgvector and PostgreSQL"));
     assert.ok(!ranked.includes("sprint planning"));
+  });
+
+  test("Prioritizes quantified AI and performance points over generic CRUD/admin points", () => {
+    const experiences = [
+      {
+        company_name: "SyncKro",
+        designation: "Full Stack Developer",
+        from: "01/2025",
+        to: "Present",
+        responsibilities_projects:
+          "• Developed SyncKro, a full-stack learning platform with user profiles, social connections, and WebSocket chat rooms using Node.js and PostgreSQL.\n• Built an AI-powered matching engine using Gemini embeddings and pgvector, cutting manual search time by 60%.",
+      },
+      {
+        company_name: "Locofast",
+        designation: "Software Engineer",
+        from: "06/2023",
+        to: "12/2024",
+        responsibilities_projects:
+          "• Built an internal Admin portal at Locofast using React and NestJS, centralizing B2B onboarding, GSTIN validation, and complex pricing reports.\n• Migrated 400+ APIs to RTK Query, slashing LCP by 34% and eliminating redundant requests.",
+      },
+    ];
+
+    const jd = "Hiring a Full Stack Engineer with React, Node.js, PostgreSQL, and AI experience.";
+    const ranked = formatBestExperienceForJd(experiences, jd, 2);
+
+    assert.ok(ranked.includes("60%"));
+    assert.ok(ranked.includes("400+ APIs"));
+    assert.ok(!ranked.includes("GSTIN validation"));
+    assert.ok(!ranked.includes("social connections"));
+  });
+
+  test("Resolves distinct style guidance for each outreach tone", () => {
+    assert.ok(resolveToneGuidance("confident").includes("Peer-to-Peer"));
+    assert.ok(resolveToneGuidance("direct & punchy").includes("Direct & Punchy"));
+    assert.ok(resolveToneGuidance("value-first").includes("Value-First"));
+    assert.ok(resolveToneGuidance("enthusiastic").includes("Enthusiastic"));
+    assert.ok(resolveToneGuidance("developer's favourite").includes("TOP 3"));
+    assert.ok(resolveToneGuidance("unknown").includes("Confident"));
   });
 });
